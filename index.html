@@ -907,7 +907,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
 <!-- ASISTENCIA: CALCULAR HORAS MODAL -->
 <div id="asist-calc-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:700;display:none;flex-direction:column;">
   <div style="background:var(--surface);padding:14px 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);flex-shrink:0;">
-    <div style="font-size:16px;font-weight:800;">🧮 Calcular Horas Trabajadas</div>
+    <div style="font-size:16px;font-weight:800;">🧮 Calcular Horas Trabajadas <span id="calc-version" style="font-size:10px;font-weight:500;color:var(--text-dim);">v 2026-12-14a</span></div>
     <button onclick="closeAsistCalc()" style="background:rgba(231,76,60,0.15);border:1px solid rgba(231,76,60,0.3);color:#E74C3C;border-radius:10px;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;">✕ Cerrar</button>
   </div>
   <div style="flex:1;overflow-y:auto;padding:16px;max-width:600px;margin:0 auto;width:100%;">
@@ -943,6 +943,10 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
           <button onclick="selectAllDays(true)" style="flex:1;background:var(--accent-dim);border:1px solid rgba(245,166,35,0.3);color:var(--accent);border-radius:8px;padding:8px;font-size:12px;font-weight:700;cursor:pointer;">✓ Todos</button>
           <button onclick="selectAllDays(false)" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text-dim);border-radius:8px;padding:8px;font-size:12px;font-weight:700;cursor:pointer;">✗ Ninguno</button>
         </div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;">
+          <button id="btn-sel-sab" onclick="toggleDiaSemana(6)" style="flex:1;background:rgba(52,152,219,0.1);border:1px solid rgba(52,152,219,0.35);color:#2471A3;border-radius:8px;padding:8px;font-size:12px;font-weight:700;cursor:pointer;">+ Sábados</button>
+          <button id="btn-sel-dom" onclick="toggleDiaSemana(0)" style="flex:1;background:rgba(52,152,219,0.1);border:1px solid rgba(52,152,219,0.35);color:#2471A3;border-radius:8px;padding:8px;font-size:12px;font-weight:700;cursor:pointer;">+ Domingos</button>
+        </div>
       </div>
       <div id="calc-days-list" style="background:var(--surface2);border-radius:10px;padding:8px 12px;max-height:280px;overflow-y:auto;"></div>
     </div>
@@ -954,7 +958,24 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
       <div class="asist-result-row"><span>Horas netas</span><span id="res-horas-netas">0.0 h</span></div>
       <div class="asist-result-row"><span>Pago por hora</span><span id="res-tarifa">$0.00</span></div>
       <div class="asist-result-row" style="margin-top:6px;padding-top:10px;border-top:2px solid var(--border);"><span>💰 Total a pagar</span><span id="res-total">$0.00</span></div>
+      <button id="btn-desglose" onclick="generarDesglosePago()" style="width:100%;margin-top:14px;background:#25D366;color:#fff;border:none;border-radius:12px;padding:14px;font-size:15px;font-weight:800;cursor:pointer;">🧾 Generar desglose para WhatsApp</button>
+      <div style="font-size:11px;color:var(--text-dim);text-align:center;margin-top:6px;">Crea una imagen con los días, la comida descontada y el total a pagar</div>
     </div>
+  </div>
+</div>
+
+<!-- ASISTENCIA: DESGLOSE DE PAGO (IMAGEN) -->
+<div id="desglose-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,0.9);z-index:750;display:none;flex-direction:column;">
+  <div style="background:var(--surface);padding:14px 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);flex-shrink:0;">
+    <div style="font-size:16px;font-weight:800;">🧾 Desglose de pago</div>
+    <button onclick="cerrarDesglose()" style="background:rgba(231,76,60,0.15);border:1px solid rgba(231,76,60,0.3);color:#E74C3C;border-radius:10px;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;">✕ Cerrar</button>
+  </div>
+  <div style="flex:1;overflow-y:auto;padding:16px;max-width:600px;margin:0 auto;width:100%;">
+    <img id="desglose-img" alt="Desglose de pago" style="width:100%;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,0.3);display:block;">
+  </div>
+  <div style="padding:12px 16px;display:flex;gap:10px;max-width:600px;margin:0 auto;width:100%;flex-shrink:0;">
+    <button onclick="compartirDesglose()" style="flex:2;background:#25D366;color:#fff;border:none;border-radius:12px;padding:15px;font-size:15px;font-weight:800;cursor:pointer;">📤 Compartir (WhatsApp)</button>
+    <button onclick="descargarDesglose()" style="flex:1;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:15px;font-size:14px;font-weight:700;cursor:pointer;">⬇️ Guardar</button>
   </div>
 </div>
 
@@ -1261,6 +1282,22 @@ let matListas = [];
 let mlItems = [];
 let meItems = [];
 let asistRegistros = [];
+
+// ── Versión de la app y actualización automática ──
+const APP_VERSION = '2026-11-09a';
+async function checkAppUpdate() {
+  try {
+    const res = await fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' });
+    const txt = await res.text();
+    const m = txt.match(/const APP_VERSION = '([^']+)'/);
+    if (!m || m[1] === APP_VERSION) return;
+    const key = 'upd-' + m[1];
+    try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch(e) {}
+    location.replace(location.pathname + '?v=' + encodeURIComponent(m[1]));
+  } catch(e) {}
+}
+checkAppUpdate();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAppUpdate(); });
 let asistConfig = {};
 let galeriaFotos = [];
 let galeriaPhotoFiles = [];
@@ -2765,7 +2802,7 @@ window.openAsistRegModal = function() {
   const empleados = getProyEmpleados();
   const sel = document.getElementById('ar-empleado');
   sel.innerHTML = empleados.map(u=>`<option value="${esc(u.name)}">${esc(u.name)}</option>`).join('');
-  document.getElementById('ar-fecha').valueAsDate = new Date();
+  document.getElementById('ar-fecha').value = fechaLocalHoy();
   document.getElementById('ar-entrada').value = '';
   document.getElementById('ar-salida').value = '';
   document.getElementById('ar-notas').value = '';
@@ -2890,8 +2927,42 @@ function getMondayOf(fechaStr) {
   return monday.toISOString().slice(0,10);
 }
 
+// Fecha local (YYYY-MM-DD). toISOString() usa UTC y en la tarde/noche de Texas ya da el día siguiente.
+function fechaLocalHoy() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+function diaSemanaDe(fechaStr) { return new Date(fechaStr + 'T12:00:00').getDay(); } // 0=Dom, 6=Sáb
+
 function getCurrentWeekMonday() {
-  return getMondayOf(new Date().toISOString().slice(0,10));
+  return getMondayOf(fechaLocalHoy());
+}
+
+// Selecciona / quita todos los sábados (6) o domingos (0) de la lista
+window.toggleDiaSemana = function(dow) {
+  const emp = document.getElementById('calc-empleado').value;
+  const chks = asistRegistros
+    .filter(r => r.projectId===currentProject?.id && r.empleado===emp && r.entrada && diaSemanaDe(r.fecha)===dow)
+    .map(r => document.getElementById('day-chk-'+r.id))
+    .filter(c => c && !c.disabled);
+  if (chks.length === 0) { showToast(dow===6 ? 'No hay sábados registrados' : 'No hay domingos registrados'); return; }
+  const marcar = !chks.every(c => c.checked);
+  chks.forEach(c => c.checked = marcar);
+  calcularTotales();
+};
+function paintFindeButtons() {
+  const emp = document.getElementById('calc-empleado').value;
+  [[6,'btn-sel-sab','Sábados'],[0,'btn-sel-dom','Domingos']].forEach(([dow,id,label]) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    const chks = asistRegistros
+      .filter(r => r.projectId===currentProject?.id && r.empleado===emp && r.entrada && diaSemanaDe(r.fecha)===dow)
+      .map(r => document.getElementById('day-chk-'+r.id))
+      .filter(c => c && !c.disabled);
+    const todos = chks.length > 0 && chks.every(c => c.checked);
+    btn.textContent = (todos ? '✗ Quitar ' : '+ ') + label + (chks.length ? ` (${chks.length})` : '');
+    btn.style.opacity = chks.length ? '1' : '0.5';
+  });
 }
 
 window.renderCalcDays = function() {
@@ -2903,6 +2974,7 @@ window.renderCalcDays = function() {
   if (registros.length === 0) {
     list.innerHTML = '<div style="font-size:13px;color:var(--text-dim);padding:8px;text-align:center;">Sin registros completos para este empleado</div>';
     document.getElementById('calc-result').style.display = 'none';
+    paintFindeButtons();
     return;
   }
 
@@ -2942,6 +3014,8 @@ window.renderCalcDays = function() {
             ? `${r.entrada} → ${r.salida} · ${hrs.toFixed(1)}h`
             : `${r.entrada} → <span style="color:var(--red);font-weight:600;">sin salida</span>`;
           const incomplete = !r.salida;
+          const dow = diaSemanaDe(r.fecha);
+          const findeTag = (dow===6||dow===0) ? ` <span style="font-size:10px;background:rgba(52,152,219,0.15);color:#2471A3;padding:1px 6px;border-radius:4px;font-weight:700;text-transform:none;">${dow===6?'Sábado':'Domingo'}</span>` : '';
           if (calcComidaDia[r.id] === undefined) calcComidaDia[r.id] = calcComidaDefault;
           const cv = calcComidaDia[r.id];
           const comidaCtl = incomplete ? '' : `
@@ -2956,7 +3030,7 @@ window.renderCalcDays = function() {
           return `<div class="asist-chk-day" style="padding-left:8px;${incomplete?'opacity:0.7;':''}">
             <input type="checkbox" id="day-chk-${r.id}" ${isCurrentWeek&&r.salida?'checked':''} ${incomplete?'disabled':''} onchange="calcularTotales()" style="width:20px;height:20px;accent-color:var(--accent);cursor:${incomplete?'not-allowed':'pointer'};">
             <div style="flex:1;min-width:0;">
-              <div style="font-size:15px;font-weight:700;text-transform:capitalize;">${fechaStr}${incomplete?' <span style="font-size:11px;background:rgba(231,76,60,0.2);color:var(--red);padding:1px 6px;border-radius:4px;font-weight:600;">Incompleto</span>':''}</div>
+              <div style="font-size:15px;font-weight:700;text-transform:capitalize;">${fechaStr}${findeTag}${incomplete?' <span style="font-size:11px;background:rgba(231,76,60,0.2);color:var(--red);padding:1px 6px;border-radius:4px;font-weight:600;">Incompleto</span>':''}</div>
               <div style="font-size:13px;color:var(--text-dim);">${horasStr}</div>
             </div>
             ${comidaCtl}
@@ -3021,6 +3095,169 @@ window.calcularTotales = function() {
   document.getElementById('res-tarifa').textContent = '$' + tarifa.toLocaleString('es-MX',{minimumFractionDigits:2});
   document.getElementById('res-total').textContent = '$' + total.toLocaleString('es-MX',{minimumFractionDigits:2});
   document.getElementById('calc-result').style.display = diasSel > 0 ? 'block' : 'none';
+  paintFindeButtons();
+};
+
+// ── Desglose de pago como imagen (para WhatsApp) ──
+function datosDesglose() {
+  const emp = document.getElementById('calc-empleado').value;
+  const tarifa = parseFloat(document.getElementById('calc-tarifa').value) || 0;
+  const regs = asistRegistros
+    .filter(r => r.projectId===currentProject?.id && r.empleado===emp && r.entrada && r.salida)
+    .filter(r => document.getElementById(`day-chk-${r.id}`)?.checked)
+    .sort((a,b) => a.fecha.localeCompare(b.fecha));
+  const dias = regs.map(r => {
+    const brutas = calcHoras(r.entrada, r.salida);
+    const comida = Math.min(calcComidaDia[r.id] ?? calcComidaDefault, brutas);
+    return { fecha:r.fecha, entrada:r.entrada, salida:r.salida, notas:(r.notas||'').trim(), brutas, comida, netas:Math.max(0, brutas-comida) };
+  });
+  const sum = k => dias.reduce((s,d)=>s+d[k],0);
+  const netas = sum('netas');
+  return { emp, tarifa, dias, brutas:sum('brutas'), comida:sum('comida'), netas, total:netas*tarifa };
+}
+
+const fmtH = h => (Math.round(h*100)/100).toLocaleString('es-MX',{maximumFractionDigits:2}) + ' h';
+const fmtM = n => '$' + n.toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtComida = h => h === 0 ? '—' : h === 0.5 ? '½ h' : h === 1 ? '1 h' : fmtH(h);
+
+function dibujarDesglose(d) {
+  const W = 1080, P = 60, rowH = 74, noteLH = 34;
+  const F = 'system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+  const NOTE_FONT = `italic 500 25px ${F}`;
+  // Partir notas en líneas que quepan a lo ancho de la tabla
+  const mx = document.createElement('canvas').getContext('2d');
+  mx.font = NOTE_FONT;
+  const wrap = (txt, maxW) => {
+    const out = [];
+    txt.split(/\n+/).forEach(par => {
+      let line = '';
+      par.split(/\s+/).filter(Boolean).forEach(w => {
+        const t = line ? line + ' ' + w : w;
+        if (mx.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t;
+      });
+      if (line) out.push(line);
+    });
+    return out;
+  };
+  d.dias.forEach(r => { r.noteLines = r.notas ? wrap('📝 ' + r.notas, W - 2*P - 30) : []; });
+  const rowHeight = r => rowH + (r.noteLines.length ? r.noteLines.length*noteLH + 6 : 0);
+  const tablaH = d.dias.reduce((s,r)=>s+rowHeight(r),0);
+  const H = 640 + tablaH + 470;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const ACC = '#C17B2A', INK = '#2B2620', DIM = '#7A7166', LINE = '#E4DED4';
+
+  x.fillStyle = '#F5F3EF'; x.fillRect(0,0,W,H);
+  // Encabezado
+  x.fillStyle = ACC; x.fillRect(0,0,W,190);
+  x.fillStyle = '#fff';
+  x.font = `800 54px ${F}`; x.fillText('Desglose de pago', P, 92);
+  x.font = `500 30px ${F}`; x.fillText(currentProject?.name || '', P, 145);
+
+  // Datos generales
+  let y = 250;
+  // Nombre del empleado: grande y en rojo, en su propia línea
+  x.fillStyle = DIM; x.font = `500 28px ${F}`; x.fillText('Empleado', P, y);
+  let fs = 96;
+  x.font = `800 ${fs}px ${F}`;
+  while (x.measureText(d.emp).width > W-2*P && fs > 40) { fs -= 4; x.font = `800 ${fs}px ${F}`; }
+  x.fillStyle = '#D62828'; x.fillText(d.emp, P, y + 100);
+  y += 180;
+  const primero = d.dias[0]?.fecha, ultimo = d.dias[d.dias.length-1]?.fecha;
+  const fLarga = f => new Date(f+'T12:00:00').toLocaleDateString('es-MX',{day:'numeric',month:'short',year:'numeric'});
+  const info = [
+    ['Periodo', primero ? (primero===ultimo ? fLarga(primero) : fLarga(primero)+' – '+fLarga(ultimo)) : ''],
+    ['Pago por hora', fmtM(d.tarifa)],
+  ];
+  info.forEach(([k,v]) => {
+    x.fillStyle = DIM; x.font = `500 28px ${F}`; x.fillText(k, P, y);
+    x.fillStyle = INK; x.font = `700 32px ${F}`; x.textAlign='right'; x.fillText(v, W-P, y); x.textAlign='left';
+    y += 54;
+  });
+
+  // Tabla
+  y += 30;
+  const cols = [P, 380, 660, 770, W-P]; // fecha | horario | horas | comida | netas(der)
+  x.fillStyle = '#fff'; x.fillRect(P-20, y-46, W-2*P+40, 70 + tablaH);
+  x.fillStyle = DIM; x.font = `700 24px ${F}`;
+  x.fillText('DÍA', cols[0], y); x.fillText('HORARIO', cols[1], y);
+  x.textAlign='right';
+  x.fillText('HORAS', cols[2]+60, y); x.fillText('COMIDA', cols[3]+100, y); x.fillText('NETAS', cols[4], y);
+  x.textAlign='left';
+  y += 20;
+  d.dias.forEach((r,i) => {
+    x.strokeStyle = LINE; x.lineWidth = 2; x.beginPath(); x.moveTo(P,y); x.lineTo(W-P,y); x.stroke();
+    const ty = y + 48;
+    const dia = new Date(r.fecha+'T12:00:00').toLocaleDateString('es-MX',{weekday:'short',day:'numeric',month:'short'});
+    x.fillStyle = INK; x.font = `700 28px ${F}`; x.fillText(dia.charAt(0).toUpperCase()+dia.slice(1), cols[0], ty);
+    x.font = `500 28px ${F}`; x.fillStyle = DIM; x.fillText(`${r.entrada} – ${r.salida}`, cols[1], ty);
+    x.textAlign='right';
+    x.fillStyle = INK; x.fillText(fmtH(r.brutas), cols[2]+60, ty);
+    x.fillStyle = r.comida ? '#C0392B' : DIM; x.fillText(r.comida ? '−'+fmtComida(r.comida) : '—', cols[3]+100, ty);
+    x.fillStyle = INK; x.font = `700 28px ${F}`; x.fillText(fmtH(r.netas), cols[4], ty);
+    x.textAlign='left';
+    if (r.noteLines.length) {
+      x.fillStyle = '#5A6B7A'; x.font = NOTE_FONT;
+      r.noteLines.forEach((ln, k) => x.fillText(ln, cols[0] + 10, ty + 40 + k*noteLH));
+    }
+    y += rowHeight(r);
+  });
+
+  // Totales
+  y += 70;
+  const tot = [
+    ['Días a pagar', String(d.dias.length)],
+    ['Horas trabajadas', fmtH(d.brutas)],
+    ['Descuento de comida', d.comida ? '−'+fmtH(d.comida) : '0 h'],
+    ['Horas a pagar', fmtH(d.netas)],
+  ];
+  tot.forEach(([k,v]) => {
+    x.fillStyle = DIM; x.font = `500 30px ${F}`; x.fillText(k, P, y);
+    x.fillStyle = INK; x.font = `700 32px ${F}`; x.textAlign='right'; x.fillText(v, W-P, y); x.textAlign='left';
+    y += 54;
+  });
+  y += 10;
+  x.fillStyle = ACC; x.fillRect(P-20, y, W-2*P+40, 120);
+  x.fillStyle = '#fff'; x.font = `700 36px ${F}`; x.fillText('Total a pagar', P+10, y+75);
+  x.font = `800 54px ${F}`; x.textAlign='right'; x.fillText(fmtM(d.total), W-P-10, y+80); x.textAlign='left';
+
+  // Pie
+  x.fillStyle = DIM; x.font = `400 22px ${F}`;
+  const gen = new Date().toLocaleString('es-MX',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'});
+  x.fillText(`Generado el ${gen} por ${currentUser || ''}`, P, H-36);
+  return c;
+}
+
+let desgloseBlob = null, desgloseNombre = '';
+window.generarDesglosePago = function() {
+  const d = datosDesglose();
+  if (!d.dias.length) { showToast('Selecciona al menos un día'); return; }
+  if (!d.tarifa) { showToast('Escribe el pago por hora'); return; }
+  const canvas = dibujarDesglose(d);
+  desgloseNombre = `Pago_${d.emp.replace(/\s+/g,'_')}_${d.dias[d.dias.length-1].fecha}.png`;
+  canvas.toBlob(blob => {
+    desgloseBlob = blob;
+    document.getElementById('desglose-img').src = URL.createObjectURL(blob);
+    document.getElementById('desglose-overlay').style.display = 'flex';
+  }, 'image/png');
+};
+window.cerrarDesglose = function() { document.getElementById('desglose-overlay').style.display = 'none'; };
+window.compartirDesglose = async function() {
+  if (!desgloseBlob) return;
+  const file = new File([desgloseBlob], desgloseNombre, { type:'image/png' });
+  if (navigator.canShare && navigator.canShare({ files:[file] })) {
+    try { await navigator.share({ files:[file], title:'Desglose de pago' }); } catch(e) {}
+  } else {
+    descargarDesglose();
+    showToast('Imagen descargada — adjúntala en WhatsApp');
+  }
+};
+window.descargarDesglose = function() {
+  if (!desgloseBlob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(desgloseBlob); a.download = desgloseNombre;
+  document.body.appendChild(a); a.click(); a.remove();
 };
 
 // Render principal
