@@ -3724,6 +3724,14 @@ window.sendAvanceEmail = async function() {
   const now = new Date().toLocaleDateString('es-MX', {day:'numeric', month:'long', year:'numeric'});
   const projName = currentProject?.name || 'BENAFUENTE';
 
+  // Fotos compactas: miniatura ligera de Cloudinary que abre la foto completa al tocarla
+  const thumbUrl = url => /res\.cloudinary\.com\/.+\/image\/upload\//.test(url)
+    ? url.replace('/image/upload/', '/image/upload/w_800,c_limit,q_auto/') : url;
+  const avPhotos = photos => !photos.length ? '' :
+    `<tr><td colspan="2" style="padding:8px 0;"><div style="font-size:11px;font-weight:700;color:#9A9490;margin-bottom:8px;">📷 FOTOS (${photos.length})</div>` +
+    photos.map((u, i) => `<a href="${u}"><img src="${thumbUrl(u)}" alt="Foto ${i+1}" width="520" style="display:block;width:100%;max-width:520px;border-radius:8px;margin-bottom:4px;"></a><a href="${u}" style="font-size:12px;color:#C17B2A;">Foto ${i+1} — ver completa</a><br><br>`).join('') +
+    `</td></tr>`;
+
   // One section per avance: header, description, comments and its own photos
   const avanceSection = (avance, idx) => {
     const comments = avance.comments || [];
@@ -3735,23 +3743,48 @@ window.sendAvanceEmail = async function() {
              <span style="font-weight:600;font-size:12px;opacity:0.9;"> — ${esc(fDate(avance.createdAt))}${avance.createdBy?' · '+esc(avance.createdBy):''}</span>
            </div></td></tr>`
       : `${emailRow('👤','Registrado por',esc(avance.createdBy||''))}${emailDivider()}`;
-    return `${header}<tr><td colspan="2" style="padding:10px 0;"><div style="font-size:11px;font-weight:700;color:#9A9490;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">DESCRIPCIÓN</div><div style="font-size:15px;color:#1A1A1E;line-height:1.7;background:#F5F3EF;border-radius:10px;padding:14px;">${esc(avance.desc)}</div></td></tr>${comments.length>0?`<tr><td colspan="2" style="padding:10px 0;"><div style="font-size:11px;font-weight:700;color:#9A9490;text-transform:uppercase;margin-bottom:8px;">COMENTARIOS</div>${comments.map(c=>`<div style="padding:8px 12px;background:#F5F3EF;border-radius:8px;margin-bottom:6px;font-size:14px;"><strong>${esc(c.user)}:</strong> ${esc(c.text)}</div>`).join('')}</td></tr>`:''}${emailPhotoLinks(photosArr)}${isMulti && idx < list.length-1 ? emailDivider() : ''}`;
+    return `${header}<tr><td colspan="2" style="padding:10px 0;"><div style="font-size:11px;font-weight:700;color:#9A9490;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">DESCRIPCIÓN</div><div style="font-size:15px;color:#1A1A1E;line-height:1.7;background:#F5F3EF;border-radius:10px;padding:14px;">${esc(avance.desc)}</div></td></tr>${comments.length>0?`<tr><td colspan="2" style="padding:10px 0;"><div style="font-size:11px;font-weight:700;color:#9A9490;text-transform:uppercase;margin-bottom:8px;">COMENTARIOS</div>${comments.map(c=>`<div style="padding:8px 12px;background:#F5F3EF;border-radius:8px;margin-bottom:6px;font-size:14px;"><strong>${esc(c.user)}:</strong> ${esc(c.text)}</div>`).join('')}</td></tr>`:''}${avPhotos(photosArr)}${isMulti && idx < list.length-1 ? emailDivider() : ''}`;
   };
 
-  const subject = (isMulti ? `Avances (${list.length}) — ` : 'Avance — ') + projName + ' — ' + now;
+  // El servicio de correo corta los mensajes grandes: se arma en partes que nunca dividen un avance
+  const MAX_BYTES = 30000;
+  const bytes = str => new TextEncoder().encode(str).length;
+  const sections = list.map(avanceSection);
+  const parts = [];
+  let cur = [], curSize = 0;
+  sections.forEach(sec => {
+    const sz = bytes(sec);
+    if (cur.length && curSize + sz > MAX_BYTES) { parts.push(cur); cur = []; curSize = 0; }
+    cur.push(sec); curSize += sz;
+  });
+  if (cur.length) parts.push(cur);
+
+  const baseSubject = (isMulti ? `Avances (${list.length}) — ` : 'Avance — ') + projName + ' — ' + now;
   const topRows = `${emailRow('🏗️','Proyecto',esc(currentProject?.name||''),'#C17B2A')}${emailRow('📅','Fecha',now)}${isMulti?emailRow('📸','Avances incluidos',String(list.length))+emailDivider():''}`;
-  const messageBody = buildEmailHTML(isMulti ? 'Avances de Proyecto' : 'Avance de Proyecto',
-    `<table width="100%" cellpadding="0" cellspacing="0">${topRows}${list.map(avanceSection).join('')}</table>`,
-    'Para ver las fotos haz clic en los enlaces de arriba');
+  const messages = parts.map((secs, pi) => {
+    const partTag = parts.length > 1 ? ` (parte ${pi+1} de ${parts.length})` : '';
+    const partRow = parts.length > 1 ? emailRow('✉️','Correo', `Parte ${pi+1} de ${parts.length}`) : '';
+    return {
+      subject: baseSubject + partTag,
+      body: buildEmailHTML(isMulti ? 'Avances de Proyecto' : 'Avance de Proyecto',
+        `<table width="100%" cellpadding="0" cellspacing="0">${topRows}${partRow}${secs.join('')}</table>`,
+        'Toca una foto para verla completa')
+    };
+  });
+  if (parts.length > 1) st.textContent = `⏳ Enviando en ${parts.length} partes a ${selected.length} destinatario(s)...`;
+
   let sent = 0, errors = 0;
   for (const recipient of selected) {
-    try {
-      await sendEmailViaWorker(recipient.email, recipient.name, subject, messageBody);
-      sent++;
-    } catch(e) {
-      console.error('EmailJS error for', recipient.email, e);
-      errors++;
+    let ok = true;
+    for (const m of messages) {
+      try {
+        await sendEmailViaWorker(recipient.email, recipient.name, m.subject, m.body);
+      } catch(e) {
+        console.error('Email error for', recipient.email, e);
+        ok = false;
+      }
     }
+    ok ? sent++ : errors++;
   }
 
   if (sent > 0) {
