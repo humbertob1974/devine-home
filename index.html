@@ -134,6 +134,13 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
 .avance-meta{font-size:11px;color:var(--text-dim);display:flex;gap:12px;flex-wrap:wrap;}
 .avance-add-btn{display:flex;align-items:center;justify-content:center;gap:8px;background:rgba(155,89,182,0.1);border:1.5px solid rgba(155,89,182,0.3);color:#6C3483;border-radius:12px;padding:14px;font-size:14px;font-weight:700;cursor:pointer;width:100%;margin-bottom:16px;}
 .avance-add-btn:active{background:#9B59B6;color:#fff;}
+.avance-card.av-selected{border:2px solid #C17B2A;box-shadow:0 0 0 3px rgba(193,123,42,0.15);}
+.av-sel-row{display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--surface2);border-bottom:1px solid var(--border);cursor:pointer;font-size:13px;font-weight:700;color:var(--text-dim);user-select:none;}
+.av-sel-row input{width:20px;height:20px;accent-color:#C17B2A;cursor:pointer;margin:0;}
+.avance-card.av-selected .av-sel-row{background:rgba(193,123,42,0.10);color:#C17B2A;}
+#av-multi-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:500;display:none;align-items:center;gap:10px;background:#1A1A1E;color:#fff;border-radius:16px;padding:10px 12px 10px 16px;box-shadow:0 8px 24px rgba(0,0,0,0.25);width:calc(100% - 32px);max-width:560px;}
+#av-multi-bar .av-mb-count{flex:1;font-size:14px;font-weight:700;}
+#av-multi-bar button{border:none;border-radius:10px;padding:10px 14px;font-size:14px;font-weight:800;cursor:pointer;}
 
 /* ── DESKTOP LAYOUT ── */
 @media (min-width: 768px) {
@@ -1134,11 +1141,18 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
   </div>
 </div>
 
+<!-- AVANCE MULTI-SELECT BAR -->
+<div id="av-multi-bar">
+  <span class="av-mb-count" id="av-mb-count">0 seleccionados</span>
+  <button onclick="clearAvanceSelection()" style="background:transparent;color:#ccc;border:1px solid #555;">Limpiar</button>
+  <button onclick="openAvanceEmailMulti()" style="background:#C17B2A;color:#fff;">✉️ Enviar</button>
+</div>
+
 <!-- AVANCE EMAIL MODAL -->
 <div id="avance-email-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:800;display:none;align-items:flex-end;backdrop-filter:blur(4px);">
   <div style="background:var(--surface);border-radius:24px 24px 0 0;width:100%;padding:20px 20px 48px;animation:slideUp 0.3s ease;max-width:600px;margin:0 auto;">
     <div style="width:38px;height:4px;background:rgba(255,255,255,0.2);border-radius:2px;margin:0 auto 16px;"></div>
-    <div style="font-size:17px;font-weight:800;margin-bottom:6px;">✉️ Enviar avance por email</div>
+    <div style="font-size:17px;font-weight:800;margin-bottom:6px;" id="avance-email-title">✉️ Enviar avance por email</div>
     <div style="font-size:13px;color:var(--text-dim);margin-bottom:16px;">Selecciona los destinatarios:</div>
     <div id="avance-email-recipients" style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;max-height:240px;overflow-y:auto;"></div>
     <div style="margin-bottom:16px;">
@@ -1835,6 +1849,7 @@ window.toggleModuleMenu = function() {
 };
 
 window.selectModule = function(tab, icon, label, color) {
+  setTimeout(updateAvanceMultiBar, 0);
   _moduleMenuOpen = false;
   document.getElementById('module-dropdown').style.display = 'none';
   document.getElementById('module-menu-arrow').style.transform = '';
@@ -1992,7 +2007,18 @@ function renderAvances() {
 
   projectAvances.forEach(a => { _photoMap['av_'+a.id] = a.photos || []; });
 
+  // Drop selections that no longer belong to this project
+  const _ids = new Set(projectAvances.map(a => a.id));
+  [..._avSelected].forEach(id => { if (!_ids.has(id)) _avSelected.delete(id); });
+
   let html = `<button class="avance-add-btn" onclick="openAvanceModal()">📸 Registrar nuevo avance</button>`;
+  if (projectAvances.length > 1) {
+    const allSel = projectAvances.every(a => _avSelected.has(a.id));
+    html += `<div style="display:flex;justify-content:space-between;align-items:center;margin:-6px 2px 12px;font-size:12px;color:var(--text-dim);">
+      <span>☑️ Marca varios avances para enviarlos en un solo correo</span>
+      <button onclick="toggleAllAvances()" style="background:none;border:none;color:#C17B2A;font-weight:700;font-size:12px;cursor:pointer;">${allSel?'Quitar todos':'Seleccionar todos'}</button>
+    </div>`;
+  }
 
   if (projectAvances.length === 0) {
     html += `<div class="empty-state"><div class="empty-icon">📸</div><div class="empty-title">Sin avances registrados</div><div class="empty-sub">Documenta el progreso del proyecto con fotos y descripciones.</div></div>`;
@@ -2031,7 +2057,12 @@ function renderAvances() {
           </div>
         </div>`).join('');
 
-      return `<div class="avance-card" id="avc-${a.id}">
+      const isSel = _avSelected.has(a.id);
+      return `<div class="avance-card${isSel?' av-selected':''}" id="avc-${a.id}">
+        <label class="av-sel-row">
+          <input type="checkbox" ${isSel?'checked':''} onchange="toggleAvanceSelect('${a.id}',this.checked)">
+          <span>${isSel?'Seleccionado para enviar':'Seleccionar para enviar'}</span>
+        </label>
         ${photosHtml}
         <div class="avance-body">
           <div class="avance-desc">${esc(a.desc)}</div>
@@ -2058,9 +2089,43 @@ function renderAvances() {
         </div>
       </div>`;
     }).join('');
+    html += `<div style="height:80px;"></div>`;
   }
   container.innerHTML = html;
+  updateAvanceMultiBar();
 }
+
+// ── AVANCES: SELECCIÓN MÚLTIPLE ──
+const _avSelected = new Set();
+function updateAvanceMultiBar() {
+  const bar = document.getElementById('av-multi-bar');
+  if (!bar) return;
+  const n = _avSelected.size;
+  const tl = document.getElementById('task-list');
+  const visible = currentTab === 'avances' && tl && tl.offsetParent !== null && tl.querySelector('.avance-card');
+  bar.style.display = (n > 0 && visible) ? 'flex' : 'none';
+  document.getElementById('av-mb-count').textContent = n + (n === 1 ? ' avance seleccionado' : ' avances seleccionados');
+}
+window.toggleAvanceSelect = function(avId, on) {
+  if (on) _avSelected.add(avId); else _avSelected.delete(avId);
+  const card = document.getElementById('avc-' + avId);
+  if (card) {
+    card.classList.toggle('av-selected', on);
+    const lbl = card.querySelector('.av-sel-row span');
+    if (lbl) lbl.textContent = on ? 'Seleccionado para enviar' : 'Seleccionar para enviar';
+  }
+  updateAvanceMultiBar();
+};
+window.toggleAllAvances = function() {
+  const list = avances.filter(a => a.projectId === currentProject?.id);
+  const allSel = list.every(a => _avSelected.has(a.id));
+  list.forEach(a => allSel ? _avSelected.delete(a.id) : _avSelected.add(a.id));
+  renderAvances();
+};
+window.clearAvanceSelection = function() {
+  _avSelected.clear();
+  renderAvances();
+};
 
 // ── USER ADMIN ──
 window.openUserAdmin = function() {
@@ -3593,10 +3658,20 @@ function renderMateriales() {
 }
 
 // ── AVANCE EMAIL ──
-let _avanceEmailTargetId = null;
+let _avanceEmailTargetIds = [];
 
-window.openAvanceEmail = function(avId) {
-  _avanceEmailTargetId = avId;
+window.openAvanceEmailMulti = function() {
+  // Keep the on-screen order (newest first)
+  const ids = avances.filter(a => a.projectId === currentProject?.id && _avSelected.has(a.id)).map(a => a.id);
+  if (ids.length === 0) { showToast('⚠️ Selecciona al menos un avance'); return; }
+  window.openAvanceEmail(ids);
+};
+
+window.openAvanceEmail = function(avIdOrIds) {
+  _avanceEmailTargetIds = Array.isArray(avIdOrIds) ? avIdOrIds : [avIdOrIds];
+  const nAv = _avanceEmailTargetIds.length;
+  document.getElementById('avance-email-title').textContent =
+    nAv > 1 ? `✉️ Enviar ${nAv} avances en un solo email` : '✉️ Enviar avance por email';
   // List users with email
   const usersWithEmail = users.filter(u => u.email);
   const recipientsEl = document.getElementById('avance-email-recipients');
@@ -3624,12 +3699,13 @@ window.openAvanceEmail = function(avId) {
 
 window.closeAvanceEmail = function() {
   document.getElementById('avance-email-overlay').style.display = 'none';
-  _avanceEmailTargetId = null;
+  _avanceEmailTargetIds = [];
 };
 
 window.sendAvanceEmail = async function() {
-  const avance = avances.find(a => a.id === _avanceEmailTargetId);
-  if (!avance) return;
+  const list = _avanceEmailTargetIds.map(id => avances.find(a => a.id === id)).filter(Boolean);
+  if (list.length === 0) return;
+  const isMulti = list.length > 1;
 
   const usersWithEmail = users.filter(u => u.email);
   const selected = usersWithEmail
@@ -3646,19 +3722,27 @@ window.sendAvanceEmail = async function() {
   st.textContent = `⏳ Enviando a ${selected.length} destinatario(s)...`;
 
   const now = new Date().toLocaleDateString('es-MX', {day:'numeric', month:'long', year:'numeric'});
-  const photos = avance.photos || [];
-  const photoNote = photos.length > 0
-    ? ('\n\n📷 Fotos del avance:\n' + photos.map((url, i) => '  Foto ' + (i+1) + ': ' + url).join('\n'))
-    : '';
-  const comments = avance.comments || [];
-  const commentsText = comments.length > 0
-    ? ('\n\nComentarios:\n' + comments.map(c => '• ' + c.user + ': ' + c.text).join('\n'))
-    : '';
+  const projName = currentProject?.name || 'BENAFUENTE';
 
-  const subject = 'Avance — ' + (currentProject?.name || 'BENAFUENTE') + ' — ' + now;
-  const photosArr = avance.photos || [];
-  const avanceHtml = buildEmailHTML('Avance de Proyecto',`<table width="100%" cellpadding="0" cellspacing="0">${emailRow('🏗️','Proyecto',esc(currentProject?.name||''),'#C17B2A')}${emailRow('📅','Fecha',now)}${emailRow('👤','Registrado por',esc(avance.createdBy||''))}${emailDivider()}<tr><td colspan="2" style="padding:10px 0;"><div style="font-size:11px;font-weight:700;color:#9A9490;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">DESCRIPCIÓN</div><div style="font-size:15px;color:#1A1A1E;line-height:1.7;background:#F5F3EF;border-radius:10px;padding:14px;">${esc(avance.desc)}</div></td></tr>${comments.length>0?`<tr><td colspan="2" style="padding:10px 0;"><div style="font-size:11px;font-weight:700;color:#9A9490;text-transform:uppercase;margin-bottom:8px;">COMENTARIOS</div>${comments.map(c=>`<div style="padding:8px 12px;background:#F5F3EF;border-radius:8px;margin-bottom:6px;font-size:14px;"><strong>${esc(c.user)}:</strong> ${esc(c.text)}</div>`).join('')}</td></tr>`:'' }${emailPhotoLinks(photosArr)}</table>`,'Para ver las fotos haz clic en los enlaces de arriba');
-  const messageBody = avanceHtml;
+  // One section per avance: header, description, comments and its own photos
+  const avanceSection = (avance, idx) => {
+    const comments = avance.comments || [];
+    const photosArr = avance.photos || [];
+    const header = isMulti
+      ? `<tr><td colspan="2" style="padding:${idx===0?'4px':'22px'} 0 8px;">
+           <div style="background:#C17B2A;color:#fff;border-radius:10px;padding:10px 14px;font-size:15px;font-weight:800;">
+             📸 Avance ${idx+1} de ${list.length}
+             <span style="font-weight:600;font-size:12px;opacity:0.9;"> — ${esc(fDate(avance.createdAt))}${avance.createdBy?' · '+esc(avance.createdBy):''}</span>
+           </div></td></tr>`
+      : `${emailRow('👤','Registrado por',esc(avance.createdBy||''))}${emailDivider()}`;
+    return `${header}<tr><td colspan="2" style="padding:10px 0;"><div style="font-size:11px;font-weight:700;color:#9A9490;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">DESCRIPCIÓN</div><div style="font-size:15px;color:#1A1A1E;line-height:1.7;background:#F5F3EF;border-radius:10px;padding:14px;">${esc(avance.desc)}</div></td></tr>${comments.length>0?`<tr><td colspan="2" style="padding:10px 0;"><div style="font-size:11px;font-weight:700;color:#9A9490;text-transform:uppercase;margin-bottom:8px;">COMENTARIOS</div>${comments.map(c=>`<div style="padding:8px 12px;background:#F5F3EF;border-radius:8px;margin-bottom:6px;font-size:14px;"><strong>${esc(c.user)}:</strong> ${esc(c.text)}</div>`).join('')}</td></tr>`:''}${emailPhotoLinks(photosArr)}${isMulti && idx < list.length-1 ? emailDivider() : ''}`;
+  };
+
+  const subject = (isMulti ? `Avances (${list.length}) — ` : 'Avance — ') + projName + ' — ' + now;
+  const topRows = `${emailRow('🏗️','Proyecto',esc(currentProject?.name||''),'#C17B2A')}${emailRow('📅','Fecha',now)}${isMulti?emailRow('📸','Avances incluidos',String(list.length))+emailDivider():''}`;
+  const messageBody = buildEmailHTML(isMulti ? 'Avances de Proyecto' : 'Avance de Proyecto',
+    `<table width="100%" cellpadding="0" cellspacing="0">${topRows}${list.map(avanceSection).join('')}</table>`,
+    'Para ver las fotos haz clic en los enlaces de arriba');
   let sent = 0, errors = 0;
   for (const recipient of selected) {
     try {
@@ -3674,6 +3758,7 @@ window.sendAvanceEmail = async function() {
     st.style.color = 'var(--green)';
     st.textContent = '✅ Enviado a ' + sent + ' destinatario(s)' + (errors > 0 ? ' (' + errors + ' fallaron)' : '');
     showToast('✅ Email enviado', 'success');
+    if (isMulti) { _avSelected.clear(); if (currentTab === 'avances') renderAvances(); }
     setTimeout(() => closeAvanceEmail(), 2500);
   } else {
     st.style.color = 'var(--red)';
